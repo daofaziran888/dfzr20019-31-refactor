@@ -12,6 +12,7 @@ from app.dispatch_feature import router as feature_router
 from app.intake import router as intake_router
 from app.config import settings
 from app.routers import ROUTERS
+from app.routers.registration import router as registration_router
 from app.store import store
 
 app = FastAPI(title="桥梁结构监测数据总线服务", version="1.0.0")
@@ -40,5 +41,8 @@ def overview() -> dict[str, object]:
 # 否则固定路径会被动态路径抢先匹配。
 app.include_router(feature_router)
 app.include_router(intake_router)
+# 字段规则控制/回执查询含 /api/field-rules 等静态前缀，必须先于 /api/{module}
+# 动态资源路由注册，否则会被当作未知模块拦截。
+app.include_router(registration_router)
 for module in ROUTERS:
     app.include_router(module.router)

@@ -24,8 +24,14 @@ class ActionResult(BaseModel):
 class EntryPayload(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
     remark: str | None = None
+    # 可选的请求幂等/回执编号（也可放在 values 内或 Idempotency-Key 头中）。
+    request_id: str | None = None
+    idempotency_key: str | None = None
 
 
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 可选：凭某个登记请求的原回执办结；绑定不一致时拒绝跨请求借用。
+    receipt_no: str | None = None
+    request_key: str | None = None

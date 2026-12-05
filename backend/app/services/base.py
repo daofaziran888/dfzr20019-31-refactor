@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app import field_rules as fr
 from app.store import store
 
 
@@ -15,6 +16,14 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
+
+    def __init__(self) -> None:
+        # 线上中文字段的唯一来源是共用字段规则目录；各子类保留的同名类属性
+        # 仅作文档/兜底，实例上以目录的 v1 契约为准（各版本字段名一致）。
+        if self.MODULE in fr.RULE_CATALOG:
+            rule = fr.rule_for(self.MODULE, fr.V1)
+            self.LIST_FIELDS = list(rule.aliases)
+            self.REQUIRED_FIELDS = list(rule.required_aliases)
 
     def list_entries(
         self,
@@ -43,6 +52,41 @@ class BaseModuleService:
 
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
+
+    def patch_registration_meta(
+        self, entry_id: int, meta: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """把字段规则版本、请求/回执绑定等内部元数据持久化到条目行。
+
+        只增改 ``meta`` 给出的键，绝不触碰业务中文字段与状态；回退不会调用
+        本方法清理任何行。
+        """
+        with store.edit(self.MODULE):
+            entry = store.find(self.MODULE, entry_id)
+            if entry is None:
+                return None
+            for key, value in meta.items():
+                entry[key] = value
+            return dict(entry)
+
+    def patch_entry(
+        self, entry_id: int, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, str]:
+        """经办人补核资料：仅允许在未确认前更新登记字段。
+
+        已确认行的设备编号、安装桥段等业务字段锁定，折算/截取与补核都不能
+        改变已确认结果。
+        """
+        with store.edit(self.MODULE):
+            entry = store.find(self.MODULE, entry_id)
+            if entry is None:
+                return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
+            if entry.get("status") == "已确认":
+                return entry, f"{self.ENTITY}已确认，编号与安装桥段依据已锁定，不可补改"
+            changed = [field for field in self.LIST_FIELDS if field in values]
+            for field in changed:
+                entry[field] = values.get(field)
+            return entry, f"{self.ENTITY}资料已补核更新：{'、'.join(changed)}"
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
         with store.edit(self.MODULE):
